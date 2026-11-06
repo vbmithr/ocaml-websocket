@@ -176,12 +176,16 @@ let server_fun ?read_buf ?write_buf check_request ic oc react =
        upgrade_present headers,
        check_request request )
    with
-  | `HTTP_1_1, `GET, Some up, Some key, true, true
-    when String.Ascii.lowercase up = "websocket" ->
-      Lwt.return key
-  | _ ->
-      write_failed_response oc >>= fun () ->
-      Lwt.fail (Protocol_error "Bad headers"))
+    | `HTTP_1_1, `GET, Some up, Some key, true, true
+      when String.Ascii.lowercase up = "websocket" ->
+        Lwt.return key
+    | _ ->
+        (* Answered with a 403: a refused upgrade is not the server's error. *)
+        Lo.info (fun m ->
+            m "Refused upgrade request %a" Uri.pp_hum
+              (Cohttp.Request.uri request));
+        write_failed_response oc >>= fun () ->
+        http_error "refused upgrade request")
   >>= fun key ->
   let hash = key ^ websocket_uuid |> b64_encoded_sha1sum in
   let response_headers =
@@ -202,7 +206,9 @@ let server_fun ?read_buf ?write_buf check_request ic oc react =
   react client
 
 let establish_server ?read_buf ?write_buf ?timeout ?stop
-    ?(on_exn = fun exn -> !Lwt.async_exception_hook exn)
+    ?(on_exn =
+      fun exn ->
+        Lo.err (fun m -> m "Connection handler: %s" (Printexc.to_string exn)))
     ?(check_request = check_origin_with_host)
     ?(ctx = Lazy.force Conduit_lwt_unix.default_ctx) ~mode react =
   let module C = Cohttp in

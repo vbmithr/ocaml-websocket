@@ -74,7 +74,7 @@ val check_origin :
 
 val check_origin_with_host : Cohttp.Request.t -> bool
 (** [check_origin_with_host] returns false if the origin header exists and its
-    host doesn't match the host header *)
+    host doesn't match the host header, or if the host header is missing. *)
 
 module type S = sig
   module IO : Cohttp.S.IO

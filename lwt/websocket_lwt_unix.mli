@@ -43,6 +43,11 @@ val connect :
   Conduit_lwt_unix.client ->
   Uri.t ->
   conn Lwt.t
+(** [connect client uri] performs the opening handshake and returns the
+    connection. [random_string] draws the handshake nonce and the frame masking
+    keys; it defaults to {!Websocket.Rng.init}, which reads Mirage_crypto_rng's
+    default generator: the application has to set one up first, for instance
+    with [Mirage_crypto_rng_unix.use_default ()]. *)
 
 val establish_server :
   ?read_buf:Buffer.t ->
@@ -55,9 +60,11 @@ val establish_server :
   mode:Conduit_lwt_unix.server ->
   (Connected_client.t -> unit Lwt.t) ->
   unit Lwt.t
-(** [exception_handler] defaults to [Lwt.async_exception_hook] [check_request]
-    is called before the http upgrade. If it returns false, the websocket
-    connection is aborted with a "403 Forbidden" response. It defaults to
+(** [on_exn] receives the exceptions raised while serving a connection,
+    including those of the handler; it defaults to logging them, and the server
+    keeps running. [check_request] is called before the http upgrade. If it
+    returns false, or the request is not a websocket upgrade, the connection is
+    answered with a "403 Forbidden" response. It defaults to
     {!check_origin_with_host} *)
 
 (** {2 Convenience functions} *)

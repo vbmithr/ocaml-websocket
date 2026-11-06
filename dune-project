@@ -30,8 +30,7 @@
  (depends
   (ocaml (>= 4.06.0))
   (base64 (>= 3.3.0))
-  (conduit (>= 5.1.0))
-  (cohttp (>= 5.0.0))
+  (cohttp (>= 6.0.0))
   (ocplib-endian (>= 1.0))
   (astring (>= 0.8.3))
   (mirage-crypto-rng (>= 1.0.0))))
@@ -58,5 +57,8 @@
   (ocaml (>= 4.06.0))
   (websocket (= :version))
   (logs (>= 0.8.0))
-  (cohttp-lwt-unix (>= 5.0.0))
+  (lwt (>= 5.0.0))
+  conduit-lwt-unix
+  (cohttp-lwt-unix (>= 6.0.0))
+  (mirage-crypto-rng (>= 1.0.0))
   sexplib))

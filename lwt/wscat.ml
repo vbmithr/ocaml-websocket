@@ -107,4 +107,6 @@ let () =
   let anon_fun s = uri := s in
   let usage_msg = "Usage: " ^ Sys.argv.(0) ^ " <options> uri\nOptions are:" in
   Arg.parse speclist anon_fun usage_msg;
+  (* Masking keys and the handshake nonce come from the default RNG. *)
+  Mirage_crypto_rng_unix.use_default ();
   Lwt_main.run (main server (Uri.of_string !uri))

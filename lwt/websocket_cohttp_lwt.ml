@@ -25,7 +25,7 @@ let send_frames stream oc =
   let send_frame fr =
     Buffer.clear buf;
     Lwt_IO.write_frame_to_buf ~mode:Server buf fr;
-    Lwt_io.write oc @@ Buffer.contents buf
+    Lwt_io.write oc @@ Buffer.contents buf >>= fun () -> Lwt_io.flush oc
   in
   Lwt_stream.iter_s send_frame stream
 

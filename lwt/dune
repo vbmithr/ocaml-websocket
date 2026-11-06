@@ -3,18 +3,19 @@
  (public_name websocket-lwt-unix)
  (modules websocket_lwt_unix)
  (optional)
- (libraries logs cohttp-lwt-unix websocket))
+ (libraries logs lwt lwt.unix conduit-lwt-unix cohttp-lwt-unix websocket))
 
 (library
  (name websocket_cohttp_lwt)
  (public_name websocket-lwt-unix.cohttp)
  (modules websocket_cohttp_lwt)
  (optional)
- (libraries websocket cohttp-lwt-unix))
+ (libraries lwt lwt.unix websocket cohttp-lwt-unix))
 
 (executable
  (name wscat)
  (public_name wscat-lwt)
  (package websocket-lwt-unix)
  (modules wscat)
- (libraries conduit-lwt-unix websocket-lwt-unix sexplib))
+ (libraries conduit-lwt-unix mirage-crypto-rng.unix websocket-lwt-unix
+  sexplib))

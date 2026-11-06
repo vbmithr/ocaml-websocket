@@ -1,3 +1,26 @@
+Unreleased
+----------
+
+- Require cohttp >= 6.0.0: the code uses `Cohttp.Request.Private` and
+  `Cohttp_lwt_unix.Private.IO`, which do not exist before 6.0.0 (#144).
+  `websocket` no longer depends on conduit.
+- Fail the connection with 1002 on frames RFC 6455 forbids: an unmasked frame
+  sent to a server, a masked frame sent to a client, a reserved opcode, a
+  fragmented control frame, a 64-bit length with its high bit set, and a close
+  frame with a one-byte payload. They used to reach the application.
+- Flush the 1002 close frame sent on a protocol error, and flush frames sent by
+  `Connected_client.send`, `send_multiple` and `Websocket_cohttp_lwt`, so
+  write errors reach the caller instead of `Lwt.async_exception_hook`.
+- `check_origin_with_host` refuses a request without a Host header (403)
+  instead of raising `Failure` (#85).
+- `wscat-lwt` initializes the default RNG; it crashed on connect since the
+  switch to mirage-crypto-rng. Document that `connect` needs one.
+- `establish_server` no longer exits the process on a plain HTTP request: a
+  refused upgrade is answered 403 without raising, and the default `on_exn`
+  logs instead of calling `Lwt.async_exception_hook` (whose default handler
+  exits). One `curl http://host/` used to stop the server.
+- Add frame parsing tests (`dune test`).
+
 2.17 (2024-09-07) Nancy
 -----------------------
 

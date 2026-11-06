@@ -141,7 +141,9 @@ let check_origin_with_host request =
   let headers = request.Cohttp.Request.headers in
   let host = Cohttp.Header.get headers "host" in
   match host with
-  | None -> failwith "Missing host header" (* mandatory in http/1.1 *)
+  | None ->
+      (* Mandatory in HTTP/1.1: refuse the upgrade rather than raise. *)
+      false
   | Some host ->
       (* remove port *)
       let hostname =
@@ -220,7 +222,12 @@ module Make (IO : Cohttp.S.IO) = struct
     match s with
     | None -> return None
     | Some s ->
-        return @@ Some (Int64.to_int @@ EndianString.BigEndian.get_int64 s 0)
+        (* RFC 6455 5.2: the most significant bit MUST be 0. A length that
+           does not fit an OCaml int is refused the same way, as [-1]. *)
+        let n = EndianString.BigEndian.get_int64 s 0 in
+        if Int64.compare n 0L < 0 || Int64.compare n (Int64.of_int max_int) > 0
+        then return @@ Some (-1)
+        else return @@ Some (Int64.to_int n)
 
   let write_frame_to_buf ~mode buf fr =
     let scratch = Bytes.create 8 in
@@ -261,7 +268,13 @@ module Make (IO : Cohttp.S.IO) = struct
   let close_with_code mode buf oc code =
     Buffer.clear buf;
     write_frame_to_buf ~mode buf @@ Frame.close code;
-    write oc @@ Buffer.contents buf
+    write oc @@ Buffer.contents buf >>= fun () -> flush oc
+
+  let fail_connection mode buf oc code fmt =
+    Format.kasprintf
+      (fun msg ->
+        close_with_code mode buf oc code >>= fun () -> proto_error "%s" msg)
+      fmt
 
   let read_frame ic oc buf mode hdr =
     let hdr_part1 = EndianString.BigEndian.get_int8 hdr 0 in
@@ -272,46 +285,53 @@ module Make (IO : Cohttp.S.IO) = struct
     let frame_masked = is_bit_set 7 hdr_part2 in
     let length = int_value 0 7 hdr_part2 in
     let opcode = Frame.Opcode.of_enum opcode in
+    let fail fmt = fail_connection mode buf oc 1002 fmt in
+    let is_ctrl = Frame.Opcode.is_ctrl opcode in
     Buffer.clear buf;
-    (match length with
-    | i when i < 126 -> return i
-    | 126 -> (
-        read_uint16 ic buf >>= function
-        | Some i -> return i
-        | None -> return @@ -1)
-    | 127 -> (
-        read_int64 ic buf >>= function
-        | Some i -> return i
-        | None -> return @@ -1)
-    | _ -> return @@ -1)
-    >>= fun payload_len ->
-    if payload_len = -1 then proto_error "payload len = %d" length
-    else if extension <> 0 then
-      close_with_code mode buf oc 1002 >>= fun () ->
-      proto_error "unsupported extension"
-    else if Frame.Opcode.is_ctrl opcode && payload_len > 125 then
-      close_with_code mode buf oc 1002 >>= fun () ->
-      proto_error "control frame too big"
+    (* RFC 6455 5.1: a client masks every frame, a server never does. *)
+    if frame_masked = is_client mode then
+      fail "%s frame from %s"
+        (if frame_masked then "masked" else "unmasked")
+        (if frame_masked then "server" else "client")
+    else if extension <> 0 then fail "unsupported extension"
     else
-      (if frame_masked then (
-         Buffer.clear buf;
-         read_exactly ic 4 buf >>= function
-         | None -> proto_error "could not read mask"
-         | Some mask -> return mask)
-       else return String.empty)
-      >>= fun mask ->
-      if payload_len = 0 then
-        return @@ Frame.create ~opcode ~extension ~final ()
-      else (
-        Buffer.clear buf;
-        read_exactly ic payload_len buf >>= fun payload ->
-        match payload with
-        | None -> proto_error "could not read payload (len=%d)" payload_len
-        | Some payload ->
-            let payload = Bytes.of_string payload in
-            if frame_masked then xor mask payload;
-            let frame = Frame.of_bytes ~opcode ~extension ~final payload in
-            return frame)
+      match opcode with
+      | Frame.Opcode.Ctrl i | Nonctrl i -> fail "reserved opcode %d" i
+      | _ when is_ctrl && not final -> fail "fragmented control frame"
+      | _ when is_ctrl && length > 125 -> fail "control frame too big"
+      | _ -> (
+          (match length with
+            | i when i < 126 -> return (Some i)
+            | 126 -> read_uint16 ic buf
+            | _ -> read_int64 ic buf)
+          >>= function
+          | None -> proto_error "could not read payload length"
+          | Some -1 -> fail "payload length overflow"
+          | Some payload_len when opcode = Close && payload_len = 1 ->
+              fail "close frame with a one-byte payload"
+          | Some payload_len ->
+              (if frame_masked then (
+                 Buffer.clear buf;
+                 read_exactly ic 4 buf >>= function
+                 | None -> proto_error "could not read mask"
+                 | Some mask -> return mask)
+               else return String.empty)
+              >>= fun mask ->
+              if payload_len = 0 then
+                return @@ Frame.create ~opcode ~extension ~final ()
+              else (
+                Buffer.clear buf;
+                read_exactly ic payload_len buf >>= fun payload ->
+                match payload with
+                | None ->
+                    proto_error "could not read payload (len=%d)" payload_len
+                | Some payload ->
+                    let payload = Bytes.of_string payload in
+                    if frame_masked then xor mask payload;
+                    let frame =
+                      Frame.of_bytes ~opcode ~extension ~final payload
+                    in
+                    return frame))
 
   let make_read_frame ?(buf = Buffer.create 128) ~mode ic oc () =
     Buffer.clear buf;
@@ -346,12 +366,12 @@ module Make (IO : Cohttp.S.IO) = struct
     let send { buffer; oc; _ } frame =
       Buffer.clear buffer;
       write_frame_to_buf ~mode:Server buffer frame;
-      IO.write oc @@ Buffer.contents buffer
+      IO.write oc @@ Buffer.contents buffer >>= fun () -> IO.flush oc
 
     let send_multiple { buffer; oc; _ } frames =
       Buffer.clear buffer;
       List.iter (write_frame_to_buf ~mode:Server buffer) frames;
-      IO.write oc @@ Buffer.contents buffer
+      IO.write oc @@ Buffer.contents buffer >>= fun () -> IO.flush oc
 
     let standard_recv t =
       t.read_frame () >>= fun fr ->
