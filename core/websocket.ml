@@ -161,7 +161,13 @@ module type S = sig
   type mode = Client of (int -> string) | Server
 
   val make_read_frame :
-    ?buf:Buffer.t -> mode:mode -> IO.ic -> IO.oc -> unit -> Frame.t IO.t
+    ?max_len:int ->
+    ?buf:Buffer.t ->
+    mode:mode ->
+    IO.ic ->
+    IO.oc ->
+    unit ->
+    Frame.t IO.t
 
   val write_frame_to_buf : mode:mode -> Buffer.t -> Frame.t -> unit
 
@@ -183,6 +189,7 @@ module type S = sig
     type t
 
     val create :
+      ?max_len:int ->
       ?read_buf:Buffer.t ->
       ?write_buf:Buffer.t ->
       Cohttp.Request.t ->
@@ -280,7 +287,7 @@ module Make (IO : Cohttp.S.IO) = struct
         close_with_code mode buf oc code >>= fun () -> proto_error "%s" msg)
       fmt
 
-  let read_frame ic oc buf mode hdr =
+  let read_frame ?max_len ic oc buf mode hdr =
     let hdr_part1 = EndianString.BigEndian.get_int8 hdr 0 in
     let hdr_part2 = EndianString.BigEndian.get_int8 hdr 1 in
     let final = is_bit_set 7 hdr_part1 in
@@ -313,6 +320,11 @@ module Make (IO : Cohttp.S.IO) = struct
           | Some -1 -> fail "payload length overflow"
           | Some payload_len when opcode = Close && payload_len = 1 ->
               fail "close frame with a one-byte payload"
+          | Some payload_len
+            when match max_len with
+                 | Some max -> payload_len > max
+                 | None -> false ->
+              fail_connection mode buf oc 1009 "frame payload too big"
           | Some payload_len ->
               (if frame_masked then (
                  Buffer.clear buf;
@@ -337,11 +349,11 @@ module Make (IO : Cohttp.S.IO) = struct
                     in
                     return frame))
 
-  let make_read_frame ?(buf = Buffer.create 128) ~mode ic oc () =
+  let make_read_frame ?max_len ?(buf = Buffer.create 128) ~mode ic oc () =
     Buffer.clear buf;
     read_exactly ic 2 buf >>= function
     | None -> raise End_of_file
-    | Some hdr -> read_frame ic oc buf mode hdr
+    | Some hdr -> read_frame ?max_len ic oc buf mode hdr
 
   module Request = Cohttp.Request.Private.Make (IO)
   module Response = Cohttp.Response.Private.Make (IO)
@@ -356,8 +368,11 @@ module Make (IO : Cohttp.S.IO) = struct
       read_frame : unit -> Frame.t IO.t;
     }
 
-    let create ?read_buf ?(write_buf = Buffer.create 128) http_request ic oc =
-      let read_frame = make_read_frame ?buf:read_buf ~mode:Server ic oc in
+    let create ?max_len ?read_buf ?(write_buf = Buffer.create 128) http_request
+        ic oc =
+      let read_frame =
+        make_read_frame ?max_len ?buf:read_buf ~mode:Server ic oc
+      in
       {
         buffer = write_buf;
         ic;
@@ -382,8 +397,8 @@ module Make (IO : Cohttp.S.IO) = struct
       match fr.Frame.opcode with
       | Frame.Opcode.Ping ->
           (* Ping frames must be answered by pong frame with the same content. *)
-          send t @@
-          Frame.create ~opcode:Frame.Opcode.Pong ~content:fr.content ()
+          send t
+          @@ Frame.create ~opcode:Frame.Opcode.Pong ~content:fr.content ()
           >>= fun () -> return fr
       | Frame.Opcode.Close ->
           (* Immediately echo and pass this last message to the user *)

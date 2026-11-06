@@ -84,7 +84,15 @@ module type S = sig
   type mode = Client of (int -> string) | Server
 
   val make_read_frame :
-    ?buf:Buffer.t -> mode:mode -> IO.ic -> IO.oc -> unit -> Frame.t IO.t
+    ?max_len:int ->
+    ?buf:Buffer.t ->
+    mode:mode ->
+    IO.ic ->
+    IO.oc ->
+    unit ->
+    Frame.t IO.t
+  (** [max_len], when given, bounds the payload length of a frame: a longer
+      frame fails the connection with 1009 before its payload is read. *)
 
   val write_frame_to_buf : mode:mode -> Buffer.t -> Frame.t -> unit
 
@@ -106,6 +114,7 @@ module type S = sig
     type t
 
     val create :
+      ?max_len:int ->
       ?read_buf:Buffer.t ->
       ?write_buf:Buffer.t ->
       Cohttp.Request.t ->

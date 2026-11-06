@@ -9,7 +9,7 @@ let client_mode = W.Client (fun n -> String.make n '\x5a')
 
 (* Feed [bytes] to a reader in [mode]; return what it parsed (or raised) and
    the bytes it wrote back to the peer. *)
-let read_one mode bytes =
+let read_one ?max_len mode bytes =
   let ic =
     Input_channel.create
       (Lwt_io.of_bytes ~mode:Lwt_io.input (Lwt_bytes.of_string bytes))
@@ -21,7 +21,8 @@ let read_one mode bytes =
           (Lwt_bytes.to_string (Lwt_bytes.proxy b off len));
         Lwt.return len)
   in
-  Lwt_result.catch (fun () -> W.make_read_frame ~mode ic oc ()) >>= fun res ->
+  Lwt_result.catch (fun () -> W.make_read_frame ?max_len ~mode ic oc ())
+  >>= fun res ->
   Lwt_io.flush oc >|= fun () -> (res, Buffer.contents written)
 
 let encode mode fr =
@@ -98,6 +99,18 @@ let tests () =
   >>= fun () ->
   expect_protocol_error "rsv bits without an extension" W.Server
     (raw 0xc1 0x80 mask4)
+  >>= fun () ->
+  ( read_one ~max_len:10 W.Server (raw 0x82 0x8b (mask4 ^ String.make 11 'x'))
+  >|= function
+    | Error (Protocol_error _), written ->
+        check "frame over max_len fails with 1009" (written = "\x88\x02\x03\xf1")
+    | _ -> check "frame over max_len fails with 1009" false )
+  >>= fun () ->
+  ( read_one ~max_len:10 W.Server (raw 0x82 0x8a (mask4 ^ String.make 10 'x'))
+  >|= function
+    | Ok fr, _ ->
+        check "frame at max_len passes" (String.length fr.Frame.content = 10)
+    | _ -> check "frame at max_len passes" false )
   >>= fun () ->
   expect_frame "first fragment passes through" W.Server
     (raw 0x01 0x81 (mask4 ^ "a"))
