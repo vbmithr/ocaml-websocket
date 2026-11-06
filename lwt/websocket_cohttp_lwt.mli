@@ -19,6 +19,7 @@
 open Websocket
 
 val upgrade_connection :
+  ?max_frame_length:int ->
   Cohttp.Request.t ->
   ?io_error_handler:(exn -> unit Lwt.t) ->
   (Frame.t -> unit) ->

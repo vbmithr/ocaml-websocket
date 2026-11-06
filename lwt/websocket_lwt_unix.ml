@@ -107,12 +107,15 @@ let read { read_frame; _ } = read_frame ()
 let write { write_frame; _ } frame = write_frame frame
 let close_transport { oc; _ } = Lwt_io.close oc
 
-let connect ?(extra_headers = Cohttp.Header.init ())
+let connect ?(extra_headers = Cohttp.Header.init ()) ?max_frame_length
     ?(random_string = Websocket.Rng.init ())
     ?(ctx = Lazy.force Conduit_lwt_unix.default_ctx) ?buf client url =
   let nonce = Base64.encode_exn (random_string 16) in
   connect ctx client url nonce extra_headers >|= fun (ic, oc) ->
-  let read_frame = make_read_frame ?buf ~mode:(Client random_string) ic oc in
+  let read_frame =
+    make_read_frame ?max_len:max_frame_length ?buf ~mode:(Client random_string)
+      ic oc
+  in
   let read_frame () =
     Lwt.catch read_frame (fun exn ->
         (* We are already reporting an exception for the failed read. In case
@@ -152,7 +155,7 @@ let write_failed_response oc =
   let open Response in
   write ~flush:true (fun writer -> write_body writer body) response oc
 
-let server_fun ?read_buf ?write_buf check_request ic oc react =
+let server_fun ?max_len ?read_buf ?write_buf check_request ic oc react =
   let read = function
     | `Ok r -> Lwt.return r
     | `Eof ->
@@ -202,10 +205,12 @@ let server_fun ?read_buf ?write_buf check_request ic oc react =
   in
   Response.write ~flush:true (fun _writer -> Lwt.return_unit) response oc
   >>= fun () ->
-  let client = Connected_client.create ?read_buf ?write_buf request ic oc in
+  let client =
+    Connected_client.create ?max_len ?read_buf ?write_buf request ic oc
+  in
   react client
 
-let establish_server ?read_buf ?write_buf ?timeout ?stop
+let establish_server ?max_frame_length ?read_buf ?write_buf ?timeout ?stop
     ?(on_exn =
       fun exn ->
         Lo.err (fun m -> m "Connection handler: %s" (Printexc.to_string exn)))
@@ -216,7 +221,9 @@ let establish_server ?read_buf ?write_buf ?timeout ?stop
       let ic = Input_channel.create ic in
       set_tcp_nodelay flow;
       Lwt.catch
-        (fun () -> server_fun ?read_buf ?write_buf check_request ic oc react)
+        (fun () ->
+          server_fun ?max_len:max_frame_length ?read_buf ?write_buf
+            check_request ic oc react)
         (function
           | End_of_file -> Lwt.return_unit
           | HTTP_Error _ -> Lwt.return_unit
@@ -231,9 +238,9 @@ let mk_frame_stream recv =
   in
   Lwt_stream.from f
 
-let establish_standard_server ?read_buf ?write_buf ?timeout ?stop ?on_exn
-    ?check_request ?(ctx = Lazy.force Conduit_lwt_unix.default_ctx) ~mode react
-    =
+let establish_standard_server ?max_frame_length ?read_buf ?write_buf ?timeout
+    ?stop ?on_exn ?check_request
+    ?(ctx = Lazy.force Conduit_lwt_unix.default_ctx) ~mode react =
   let f client = react (Connected_client.make_standard client) in
-  establish_server ?read_buf ?write_buf ?timeout ?stop ?on_exn ?check_request
-    ~ctx ~mode f
+  establish_server ?max_frame_length ?read_buf ?write_buf ?timeout ?stop ?on_exn
+    ?check_request ~ctx ~mode f

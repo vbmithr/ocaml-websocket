@@ -37,6 +37,7 @@ val close_transport : conn -> unit Lwt.t
 
 val connect :
   ?extra_headers:Cohttp.Header.t ->
+  ?max_frame_length:int ->
   ?random_string:(int -> string) ->
   ?ctx:Conduit_lwt_unix.ctx ->
   ?buf:Buffer.t ->
@@ -44,12 +45,15 @@ val connect :
   Uri.t ->
   conn Lwt.t
 (** [connect client uri] performs the opening handshake and returns the
-    connection. [random_string] draws the handshake nonce and the frame masking
-    keys; it defaults to {!Websocket.Rng.init}, which reads Mirage_crypto_rng's
-    default generator: the application has to set one up first, for instance
-    with [Mirage_crypto_rng_unix.use_default ()]. *)
+    connection. A frame from the server whose payload is longer than
+    [max_frame_length] fails the connection with 1009. [random_string] draws the
+    handshake nonce and the frame masking keys; it defaults to
+    {!Websocket.Rng.init}, which reads Mirage_crypto_rng's default generator:
+    the application has to set one up first, for instance with
+    [Mirage_crypto_rng_unix.use_default ()]. *)
 
 val establish_server :
+  ?max_frame_length:int ->
   ?read_buf:Buffer.t ->
   ?write_buf:Buffer.t ->
   ?timeout:int ->
@@ -60,12 +64,13 @@ val establish_server :
   mode:Conduit_lwt_unix.server ->
   (Connected_client.t -> unit Lwt.t) ->
   unit Lwt.t
-(** [on_exn] receives the exceptions raised while serving a connection,
-    including those of the handler; it defaults to logging them, and the server
-    keeps running. [check_request] is called before the http upgrade. If it
-    returns false, or the request is not a websocket upgrade, the connection is
-    answered with a "403 Forbidden" response. It defaults to
-    {!check_origin_with_host} *)
+(** A frame from a client whose payload is longer than [max_frame_length] fails
+    the connection with 1009. [on_exn] receives the exceptions raised while
+    serving a connection, including those of the handler; it defaults to logging
+    them, and the server keeps running. [check_request] is called before the
+    http upgrade. If it returns false, or the request is not a websocket
+    upgrade, the connection is answered with a "403 Forbidden" response. It
+    defaults to {!check_origin_with_host} *)
 
 (** {2 Convenience functions} *)
 
@@ -76,6 +81,7 @@ val mk_frame_stream :
     will be closed. *)
 
 val establish_standard_server :
+  ?max_frame_length:int ->
   ?read_buf:Buffer.t ->
   ?write_buf:Buffer.t ->
   ?timeout:int ->
