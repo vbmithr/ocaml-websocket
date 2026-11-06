@@ -20,6 +20,9 @@ Unreleased
   logs instead of calling `Lwt.async_exception_hook` (whose default handler
   exits). One `curl http://host/` used to stop the server.
 - Add frame parsing tests (`dune test`).
+- Answer a ping with a pong carrying the same payload, in the standard server
+  and wscat (RFC 6455 5.5.3) (@mebsout, #141).
+- `Frame.close` takes an optional `?reason` (@mebsout, #142).
 
 2.17 (2024-09-07) Nancy
 -----------------------
