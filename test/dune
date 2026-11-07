@@ -10,5 +10,6 @@
 
 (test
  (name test_frames)
+ (package websocket-lwt-unix)
  (modules test_frames)
  (libraries lwt lwt.unix cohttp-lwt-unix websocket websocket-lwt-unix))

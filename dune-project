@@ -28,7 +28,7 @@
 )
  (tags (org:mirage org:xapi-project))
  (depends
-  (ocaml (>= 4.06.0))
+  (ocaml (>= 4.08))
   (base64 (>= 3.3.0))
   (cohttp (>= 6.0.0))
   (ocplib-endian (>= 1.0))
@@ -54,11 +54,11 @@
 )
  (tags (org:mirage org:xapi-project))
  (depends
-  (ocaml (>= 4.06.0))
+  (ocaml (>= 4.08))
   (websocket (= :version))
   (logs (>= 0.8.0))
-  (lwt (>= 5.0.0))
+  (lwt (>= 5.7.0))
   conduit-lwt-unix
   (cohttp-lwt-unix (>= 6.0.0))
-  (mirage-crypto-rng (>= 1.0.0))
+  (mirage-crypto-rng (>= 1.2.0))
   sexplib))

@@ -1,3 +1,10 @@
+Unreleased
+----------
+
+- Raise lower bounds to what the code needs: mirage-crypto-rng >= 1.2.0
+  (`Mirage_crypto_rng_unix.use_default`), lwt >= 5.7.0, OCaml >= 4.08.
+- Attach the frame tests to `websocket-lwt-unix`, whose library they use.
+
 2.18 (2026-11-06)
 -----------------
 
